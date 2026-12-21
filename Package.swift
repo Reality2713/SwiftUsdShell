@@ -5,9 +5,9 @@ import PackageDescription
 let package = Package(
     name: "SwiftUsdShell",
     platforms: [
-        .iOS(.v26),
-        .macOS(.v15),
-        .visionOS(.v26),
+        .iOS("27.0"),
+        .macOS("27.0"),
+        .visionOS("27.0"),
     ],
     products: [
         .library(
@@ -20,16 +20,24 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/Reality2713/SwiftUsd.git", exact: "7.0.0-preflight.1"),
+        .package(url: "https://github.com/apple/SwiftUsd.git", exact: "9.0.0"),
     ],
     targets: [
         .target(
             name: "SwiftUsdShell"
         ),
         .target(
+            name: "SwiftUsdShellCxxHelpers",
+            dependencies: [
+                .product(name: "OpenUSD", package: "SwiftUsd"),
+            ],
+            publicHeadersPath: "include"
+        ),
+        .target(
             name: "SwiftUsdShellOpenUSD",
             dependencies: [
                 "SwiftUsdShell",
+                "SwiftUsdShellCxxHelpers",
                 .product(name: "OpenUSD", package: "SwiftUsd"),
             ],
             swiftSettings: [

@@ -1,6 +1,7 @@
 import CxxStdlib
 import Foundation
 internal import OpenUSD
+internal import SwiftUsdShellCxxHelpers
 import SwiftUsdShell
 
 /// Missing canonical feature providers on one `UsdVolParticleField`.
@@ -90,7 +91,7 @@ public extension OpenUSDStageRuntime {
         guard sitePath.IsPropertyPath() else { return nil }
 
         let propertyName = validationOwnedString(
-            USDOverlay.SdfPathName(sitePath)
+            SwiftUsdShellCxx.SdfPathName(sitePath)
         )
         let inputPrefix = "inputs:"
         guard propertyName.hasPrefix(inputPrefix) else { return nil }
@@ -104,7 +105,7 @@ public extension OpenUSDStageRuntime {
         var shaderIdentifier = TfToken()
         guard shader.GetShaderId(&shaderIdentifier) else { return nil }
         var targetType = SdfValueTypeName()
-        guard USDOverlay.SdrShaderInputSdfType(
+        guard SwiftUsdShellCxx.SdrShaderInputSdfType(
             shaderIdentifier,
             TfToken(std.string(inputName)),
             &targetType
@@ -418,7 +419,7 @@ public extension OpenUSDStageRuntime {
                     let spec = specHandle.pointee
                     for payload in spec.GetPayloadList().GetAppliedItems() {
                         let assetPath = validationOwnedString(
-                            USDOverlay.SdfPayloadAssetPath(payload)
+                            SwiftUsdShellCxx.SdfPayloadAssetPath(payload)
                         )
                         guard !assetPath.isEmpty else { continue }
                         let anchoredPath = validationOwnedString(
