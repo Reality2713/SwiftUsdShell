@@ -1,6 +1,7 @@
 import CxxStdlib
 import Foundation
 internal import OpenUSD
+internal import SwiftUsdShellCxxHelpers
 import simd
 // Re-exported: the runtime's public API returns SwiftUsdShell contract types
 // (USDStageURL, USDPath, USDPrimSummary, ...). Re-exporting them means a
@@ -9,7 +10,11 @@ import simd
 @_exported import SwiftUsdShell
 
 typealias USDOverlay = OpenUSD.Overlay
-typealias pxr = pxrInternal_v0_26_5__pxrReserved__
+typealias pxr = pxrInternal_v0_26_11__pxrReserved__
+
+extension Sequence {
+    var swiftSequence: Self { self }
+}
 
 typealias UsdStage = pxr.UsdStage
 typealias UsdStageRefPtr = pxr.UsdStageRefPtr
@@ -1280,7 +1285,7 @@ public final class OpenUSDStageRuntime: @unchecked Sendable {
         guard stagePtr._isNonnull() else {
             throw SwiftUsdShellError.stageOpenFailed(stage, diagnostic: nil)
         }
-        let json = USDOverlay.UsdShadeMaterialBindingWrapper.BindingInfoJSON(
+        let json = SwiftUsdShellCxx.BindingInfoJSON(
             stagePtr,
             std.string(primPath.rawValue)
         )
@@ -1314,30 +1319,47 @@ public final class OpenUSDStageRuntime: @unchecked Sendable {
         stageURL: USDStageURL,
         keywords: [String]
     ) throws -> [USDValidationIssue] {
-        #if canImport(SwiftUsd_PXR_ENABLE_USD_VALIDATION_SUPPORT)
+        guard SwiftUsdShellCxx.IsValidationRegistryAvailable() else {
+            return []
+        }
         let stagePtr = UsdStage.Open(std.string(stageURL.url.path), UsdStage.InitialLoadSet.LoadAll)
         guard stagePtr._isNonnull() else {
             throw SwiftUsdShellError.stageOpenFailed(stageURL, diagnostic: nil)
         }
-        let issues = try USDOverlay.UsdValidationWrapper.validateStage(
-            stagePtr,
-            keywords: keywords
+        var keywordVector = USDOverlay.String_Vector()
+        for keyword in keywords {
+            keywordVector.push_back(std.string(keyword))
+        }
+        let json = SwiftUsdShellCxx.ValidateStageJSON(stagePtr, keywordVector)
+        struct RawSite: Decodable {
+            let kind: String
+            let objectPath: String
+            let layerIdentifier: String?
+        }
+        struct RawIssue: Decodable {
+            let name: String
+            let identifier: String
+            let severity: String
+            let message: String
+            let validatorName: String?
+            let sites: [RawSite]
+        }
+        let issues = try JSONDecoder().decode(
+            [RawIssue].self,
+            from: Data(stableOwnedString(describing: json).utf8)
         )
         return issues.map { issue in
             USDValidationIssue(
                 name: issue.name,
                 identifier: issue.identifier,
-                severity: USDValidationSeverity(rawValue: issue.severity.rawValue) ?? .none,
+                severity: USDValidationSeverity(rawValue: issue.severity) ?? .none,
                 message: issue.message,
-                validatorName: stableOwnedString(describing: issue.validatorName),
+                validatorName: issue.validatorName ?? "",
                 sites: issue.sites.map {
-                    USDValidationSite(kind: stableOwnedString(describing: $0.kind), objectPath: stableOwnedString(describing: $0.objectPath), layerIdentifier: stableOwnedString(describing: $0.layerIdentifier))
+                    USDValidationSite(kind: $0.kind, objectPath: $0.objectPath, layerIdentifier: $0.layerIdentifier ?? "")
                 }
             )
         }
-        #else
-        return []
-        #endif
     }
 
     // MARK: - Reference operations
@@ -1405,10 +1427,10 @@ public final class OpenUSDStageRuntime: @unchecked Sendable {
             let sdfRefs = refList.GetAddedOrExplicitItems()
             for index in 0..<sdfRefs.size() {
                 let sdfRef = sdfRefs[index]
-                let assetPath = String(sdfRef.GetAssetPath().pointee)
-                let primPathStr = String(sdfRef.GetPrimPath().pointee.GetAsString())
+                let assetPath = String(sdfRef.GetAssetPath())
+                let primPathStr = String(sdfRef.GetPrimPath().GetAsString())
                 let normalizedPrimPath: String? = primPathStr.isEmpty ? nil : primPathStr
-                let offset = sdfRef.GetLayerOffset().pointee
+                let offset = sdfRef.GetLayerOffset()
                 let key = "\(assetPath)|\(normalizedPrimPath ?? "")"
                 guard seen.insert(key).inserted else { continue }
                 items.append(AuthoredReference(
@@ -3019,8 +3041,8 @@ private extension OpenUSDStageRuntime {
             return nil
         }
 
-        let authored = stableOwnedString(describing: value.GetAssetPath().pointee)
-        let resolved = stableOwnedString(describing: value.GetResolvedPath().pointee)
+        let authored = stableOwnedString(describing: value.GetAssetPath())
+        let resolved = stableOwnedString(describing: value.GetResolvedPath())
         if authored.isEmpty, resolved.isEmpty {
             return nil
         }
@@ -3292,8 +3314,8 @@ private extension OpenUSDStageRuntime {
                 if typeName == SdfValueTypeName.Asset {
                     var assetValue = SdfAssetPath()
                     guard attr.Get(&assetValue, UsdTimeCode.Default()) else { continue }
-                    let authored = stableOwnedString(describing: assetValue.GetAssetPath().pointee)
-                    let resolved = stableOwnedString(describing: assetValue.GetResolvedPath().pointee)
+                    let authored = stableOwnedString(describing: assetValue.GetAssetPath())
+                    let resolved = stableOwnedString(describing: assetValue.GetResolvedPath())
                     guard matches(authored) || matches(resolved) else { continue }
                     attrOverrides.append(USDSparseAttributeOverride(
                         name: attrName,
@@ -3386,8 +3408,8 @@ private extension OpenUSDStageRuntime {
                 if typeName == SdfValueTypeName.Asset {
                     var assetValue = SdfAssetPath()
                     guard attr.Get(&assetValue, UsdTimeCode.Default()) else { continue }
-                    let authored = stableOwnedString(describing: assetValue.GetAssetPath().pointee)
-                    let resolved = stableOwnedString(describing: assetValue.GetResolvedPath().pointee)
+                    let authored = stableOwnedString(describing: assetValue.GetAssetPath())
+                    let resolved = stableOwnedString(describing: assetValue.GetResolvedPath())
                     guard matches(authored) || matches(resolved) else { continue }
                     attrOverrides.append(USDSparseAttributeOverride(
                         name: attrName,
@@ -3476,9 +3498,9 @@ private extension OpenUSDStageRuntime {
             if typeName == "asset" {
                 var assetPath = SdfAssetPath()
                 guard attr.Get(&assetPath, UsdTimeCode.Default()) else { return nil }
-                let authored = stableOwnedString(describing: assetPath.GetAssetPath().pointee)
+                let authored = stableOwnedString(describing: assetPath.GetAssetPath())
                 if authored.isEmpty {
-                    let resolved = stableOwnedString(describing: assetPath.GetResolvedPath().pointee)
+                    let resolved = stableOwnedString(describing: assetPath.GetResolvedPath())
                     return resolved.isEmpty ? nil : .assetPath(USDAssetPath(resolved))
                 }
                 return .assetPath(USDAssetPath(authored))
@@ -5275,9 +5297,9 @@ private func convertVtValueToUSDValue(_ input: VtValue) -> USDValue? {
         let assetPath = value.Get() as SdfAssetPath
         // .pointee: Swift 6.4 imports the const& getters as UnsafePointer
         // projections (SWIFT_RETURNS_INDEPENDENT_VALUE annotation upstream).
-        let authored = String(assetPath.GetAssetPath().pointee)
+        let authored = String(assetPath.GetAssetPath())
         if authored.isEmpty {
-            let resolved = String(assetPath.GetResolvedPath().pointee)
+            let resolved = String(assetPath.GetResolvedPath())
             return resolved.isEmpty ? nil : .assetPath(USDAssetPath(resolved))
         }
         return .assetPath(USDAssetPath(authored))

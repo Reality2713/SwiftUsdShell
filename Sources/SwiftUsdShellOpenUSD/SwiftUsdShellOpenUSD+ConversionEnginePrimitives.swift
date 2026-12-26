@@ -108,8 +108,8 @@ public extension OpenUSDStageRuntime {
                     var value = SdfAssetPath()
                     guard attribute.Get(&value, UsdTimeCode.Default()) else { continue }
 
-                    let authored = String(value.GetAssetPath().pointee)
-                    let resolved = String(value.GetResolvedPath().pointee)
+                    let authored = String(value.GetAssetPath())
+                    let resolved = String(value.GetResolvedPath())
                     snapshots.append(
                         USDResolvedAssetAttribute(
                             primPath: primPath,
